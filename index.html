@@ -31,7 +31,7 @@
 
 <!-- 檔案拖曳覆蓋提示 -->
 <div id="dropOverlay" class="drop-overlay">
-    <div class="drop-overlay-box">📂 放開以讀取標籤檔 (.json)</div>
+    <div class="drop-overlay-box">📂 放開以讀取標籤檔 (.label / .json)</div>
 </div>
 
 <div class="main-container">
@@ -165,7 +165,7 @@
                 <button type="button" class="btn-batch-print" onclick="printBatch()">🖨️ 批次列印 / 匯出多頁 PDF</button>
             </div>
 
-            <input type="file" id="importJsonInput" accept=".json" style="display: none;" onchange="importBatchFromJson(event)">
+            <input type="file" id="importJsonInput" accept=".label,.json,application/json" style="display: none;" onchange="importBatchFromJson(event)">
         </div>
     </div>
 </div>

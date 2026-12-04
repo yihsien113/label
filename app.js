@@ -1307,7 +1307,7 @@
             return;
         }
 
-        const { defaultMode, prefix } = determineBatchModeMeta(batchItems);
+        const { defaultMode } = determineBatchModeMeta(batchItems);
         const payload = {
             schemaVersion: CONFIG.schemaVersion,
             app: 'label-printer',
@@ -1339,17 +1339,23 @@
         const now = new Date();
         const dateStr = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
         const timeStr = `${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}`;
-        const defaultFilename = `${prefix}_${vendorName}_${dateStr}_${timeStr}.json`;
+        const defaultFilename = `${vendorName}_${dateStr}_${timeStr}.label`;
 
         try {
             if (window.showSaveFilePicker) {
                 const handle = await window.showSaveFilePicker({
                     id: 'label-merged-save-dir',
                     suggestedName: defaultFilename,
-                    types: [{
-                        description: 'JSON 標籤檔',
-                        accept: { 'application/json': ['.json'] }
-                    }]
+                    types: [
+                        {
+                            description: '標籤檔 (.label)',
+                            accept: { 'application/json': ['.label'] }
+                        },
+                        {
+                            description: '舊版 JSON 標籤檔 (.json)',
+                            accept: { 'application/json': ['.json'] }
+                        }
+                    ]
                 });
                 const writable = await handle.createWritable();
                 await writable.write(dataStr);
@@ -1436,8 +1442,9 @@
 
     function readJsonFile(file, historyLabel) {
         if (!file) return;
-        if (file.type !== 'application/json' && !file.name.toLowerCase().endsWith('.json')) {
-            alert('格式錯誤：請選擇正確的 JSON 標籤檔！');
+        const lowerName = (file.name || '').toLowerCase();
+        if (file.type !== 'application/json' && !lowerName.endsWith('.label') && !lowerName.endsWith('.json')) {
+            alert('格式錯誤：請選擇正確的標籤檔 (.label 或 .json)！');
             return;
         }
 
