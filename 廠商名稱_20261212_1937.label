@@ -1,0 +1,98 @@
+{
+  "schemaVersion": 3,
+  "app": "label-printer",
+  "exportedAt": "2026-12-12T11:37:06.426Z",
+  "defaultMode": "cm",
+  "items": [
+    {
+      "mode": "cm",
+      "vendor": "廠商名稱",
+      "vendorBox": true,
+      "boxKeywords": [],
+      "line1": "693*297",
+      "line2": "+洞.+鎖洞▼",
+      "line3": "210*90cm",
+      "line2Text": "",
+      "line2Selects": [
+        "+洞",
+        "+鎖洞▼"
+      ],
+      "line2SelectBoxes": [
+        true,
+        true
+      ],
+      "line3Text": "210*90cm",
+      "line3Selects": [],
+      "line3SelectBoxes": [],
+      "vendorFs": "12.5px",
+      "line1Fs": "19.5px",
+      "line2Fs": "19.5px",
+      "line3Fs": "19.5px",
+      "selected": false
+    },
+    {
+      "mode": "tai",
+      "vendor": "廠商名稱",
+      "vendorBox": true,
+      "boxKeywords": [],
+      "line1": "680*280",
+      "line2": "+洞.+鎖洞▼",
+      "line3": "+鎖洞▲90",
+      "line2Text": "",
+      "line2Selects": [
+        "+洞",
+        "+鎖洞▼"
+      ],
+      "line2SelectBoxes": [
+        true,
+        true
+      ],
+      "line3Text": "",
+      "line3Selects": [
+        "+鎖洞▲90"
+      ],
+      "line3SelectBoxes": [
+        true
+      ],
+      "vendorFs": "12.5px",
+      "line1Fs": "19.5px",
+      "line2Fs": "19.5px",
+      "line3Fs": "19.5px",
+      "selected": false
+    },
+    {
+      "mode": "tai",
+      "vendor": "廠商名稱",
+      "vendorBox": true,
+      "boxKeywords": [],
+      "line1": "680*280",
+      "line2": "+洞.+鎖洞▼",
+      "line3": "+鎖洞▲90.+鎖洞▼.+鎖洞一般",
+      "line2Text": "",
+      "line2Selects": [
+        "+洞",
+        "+鎖洞▼"
+      ],
+      "line2SelectBoxes": [
+        true,
+        true
+      ],
+      "line3Text": "",
+      "line3Selects": [
+        "+鎖洞▲90",
+        "+鎖洞▼",
+        "+鎖洞一般"
+      ],
+      "line3SelectBoxes": [
+        true,
+        true,
+        true
+      ],
+      "vendorFs": "12.5px",
+      "line1Fs": "19.5px",
+      "line2Fs": "19.5px",
+      "line3Fs": "11px",
+      "selected": false
+    }
+  ]
+}

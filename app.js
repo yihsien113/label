@@ -953,7 +953,7 @@
         let currentSize = defaultSize;
         el.style.fontSize = currentSize + 'px';
         while (
-            (Math.ceil(el.scrollHeight) > Math.floor(el.clientHeight) + 1) ||
+            (Math.ceil(el.scrollHeight) > Math.floor(el.clientHeight)) ||
             (Math.ceil(el.scrollWidth) > Math.floor(el.clientWidth) + 1)
         ) {
             if (currentSize <= 6) break;

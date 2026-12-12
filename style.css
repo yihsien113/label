@@ -701,16 +701,17 @@ body.mode-tai .custom-select-input {
     color: #000;
 }
 
-/* 標籤實體效果：2-1 關鍵字加方框 */
+/* 標籤實體效果：2-1 關鍵字加方框（滿高貼齊列框） */
 .kw-box {
-    display: inline-block;
-    border: 1.2px solid #000;
-    border-radius: 1.5px;
-    padding: 0 1.5px;
+    display: inline-flex;
+    align-items: center;
+    height: 100%;
+    border: 1px solid #000;
+    border-radius: 0;
+    padding: 0 2px;
     margin: 0 1px;
     line-height: 1;
     box-sizing: border-box;
-    vertical-align: middle;
 }
 
 .auto-fit-left,
@@ -759,6 +760,13 @@ body.mode-tai .custom-select-input {
     outline: none;
 }
 
+/* 手動輸入文字未聚焦時也支援滿高加框（編輯聚焦時恢復一般輸入行為） */
+.editable-span:not(:focus) {
+    display: inline-flex;
+    align-items: center;
+    height: 100%;
+}
+
 /* 沒有手動輸入文字時不佔寬度，點擊編輯時才展開游標空間 */
 .editable-span:empty:not(:focus) {
     min-width: 0;
@@ -766,6 +774,9 @@ body.mode-tai .custom-select-input {
 
 .readonly-tags {
     color: #333;
+    display: inline-flex;
+    align-items: center;
+    height: 100%;
 }
 
 /* ================= 左側主要按鈕 ================= */
