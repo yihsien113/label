@@ -74,6 +74,7 @@ body.mode-tai .cm-only {
     }
 }
 
+
 /* ================= 頂部標題與模式切換 ================= */
 .left-header {
     display: flex;
@@ -130,14 +131,13 @@ body.mode-tai #btnModeTai.active {
 
 /* ================= 尺寸輸入區 ================= */
 .input-group {
+    position: relative;
     display: flex;
     align-items: flex-end;
     justify-content: center;
     gap: 15px;
-    margin-bottom: 20px;
-    max-width: 500px;
-    margin-left: auto;
-    margin-right: auto;
+    width: fit-content;
+    margin: 0 auto 14px auto;
 }
 
 .input-field {
@@ -190,62 +190,71 @@ body.mode-tai .input-field input:focus {
 }
 
 .unit-tag {
+    position: absolute;
+    left: calc(100% + 12px);
+    bottom: 8px;
     font-size: 1rem;
     font-weight: bold;
     color: #555;
-    margin-bottom: 8px;
-    min-width: 36px;
+    margin-bottom: 0;
+    white-space: nowrap;
 }
 
-/* ================= CM 換算結果區 ================= */
+/* CM 換算結果區：單條膠囊資訊列（台尺左 | 公分右） */
 .result-group {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    margin-bottom: 20px;
-    max-width: 500px;
-    width: 100%;
-    margin-left: auto;
-    margin-right: auto;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    align-items: center;
+    width: fit-content;
+    min-width: 280px;
+    margin: 10px auto 24px auto;
+    padding: 6px 16px;
+    background: #f4f7fb;
+    border: 1px solid #e1e8f0;
+    border-radius: 999px;
 }
 
 .result-row {
     display: flex;
     align-items: center;
-    gap: 12px;
+    justify-content: center;
+    gap: 8px;
+    padding: 0 14px;
+}
+
+.result-row + .result-row {
+    border-left: 1px solid #d0d7de;
+}
+
+/* 台尺模式：拉開輸入尺寸與下方細項容器的距離 */
+body.mode-tai .input-group {
+    margin-bottom: 36px;
 }
 
 .result-label {
-    width: 50px;
-    font-size: 1rem;
-    color: #444;
-    font-weight: 500;
-}
-
-.result-input {
-    flex: 1;
-    padding: 10px;
-    font-size: 1rem;
-    border: 1px solid #ddd;
-    background-color: #f8f9fa;
-    border-radius: 8px;
-    outline: none;
-}
-
-.btn-copy {
-    padding: 10px 16px;
-    font-size: 0.9rem;
-    color: #fff;
-    background-color: #007aff;
-    border: none;
-    border-radius: 8px;
-    cursor: pointer;
+    font-size: 0.85rem;
+    color: #6b7280;
+    font-weight: 600;
     white-space: nowrap;
-    transition: background-color 0.2s;
 }
 
-.btn-copy:hover {
-    background-color: #0056b3;
+.result-value {
+    min-width: 64px;
+    padding: 0;
+    font-size: 1rem;
+    font-weight: 700;
+    color: #111827;
+    background: transparent;
+    border: none;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+}
+
+/* 尚未輸入尺寸時顯示破折號，避免空白顯得突兀 */
+.result-value:empty::after {
+    content: '—';
+    color: #adb5bd;
+    font-weight: 400;
 }
 
 /* ================= 快速選項控制區 ================= */
@@ -266,16 +275,18 @@ body.mode-tai .input-field input:focus {
     min-width: 0;
 }
 
-/* CM 模式：單列橫向排列 */
+/* CM 模式：左側直式按鈕 + 右側每列最多 3 個自動換行 */
 body.mode-cm .line-tag-group {
     display: flex;
     flex-direction: row;
-    align-items: center;
+    align-items: stretch;
     gap: 14px;
-    padding: 12px 16px;
+    padding: 12px 14px;
 }
 
 body.mode-cm .tag-header {
+    display: flex;
+    align-items: center;
     margin-bottom: 0;
     flex-shrink: 0;
 }
@@ -284,41 +295,39 @@ body.mode-cm #tagGroup2Title {
     display: none;
 }
 
+body.mode-cm #btnAddSelect2 {
+    writing-mode: vertical-rl;
+    text-orientation: upright;
+    letter-spacing: 2px;
+    padding: 12px 8px;
+    line-height: 1.2;
+    min-height: 92px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
 body.mode-cm .select-container {
-    display: flex;
-    flex-direction: row;
-    flex-wrap: nowrap;
-    overflow-x: auto;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 10px;
     flex-grow: 1;
-    min-height: 46px;
-    align-items: center;
+    min-height: 96px;
+    align-content: start;
     padding: 4px;
     border-radius: 6px;
     transition: background-color 0.2s ease;
 }
 
-body.mode-cm .select-container::-webkit-scrollbar {
-    height: 8px;
-}
-body.mode-cm .select-container::-webkit-scrollbar-track {
-    background: #e9ecef;
-    border-radius: 4px;
-}
-body.mode-cm .select-container::-webkit-scrollbar-thumb {
-    background: #ced4da;
-    border-radius: 4px;
-}
-body.mode-cm .select-container::-webkit-scrollbar-thumb:hover {
-    background: #adb5bd;
-}
-
 body.mode-cm .select-wrapper {
-    flex-shrink: 0;
+    width: 100%;
+    min-width: 0;
 }
 
 body.mode-cm .custom-select-input {
-    width: 130px;
+    flex: 1;
+    width: 100%;
+    min-width: 0;
 }
 
 /* 台尺模式：雙欄直向排列 */
@@ -390,6 +399,30 @@ body.mode-tai .custom-select-input {
     font-size: 0.95rem;
 }
 
+/* 附件快速選項：獨立「框」切換鈕 */
+.btn-box-select {
+    background: #f1f3f5;
+    color: #555;
+    border: none;
+    border-left: 1px solid #ccc;
+    padding: 8px 8px;
+    cursor: pointer;
+    font-size: 0.82rem;
+    font-weight: 700;
+    flex-shrink: 0;
+    transition: all 0.15s ease;
+}
+
+.btn-box-select:hover {
+    background: #e2e6ea;
+    color: #111;
+}
+
+.btn-box-select.active {
+    background: #111;
+    color: #fff;
+}
+
 .btn-del-select {
     background: #ff3b30;
     color: white;
@@ -404,6 +437,149 @@ body.mode-tai .custom-select-input {
 
 .btn-del-select:hover {
     background: #d32f2f;
+}
+
+/* ================= 預覽區：直書廠商外框按鈕與標籤並排 ================= */
+.preview-stage-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    width: 100%;
+    margin-bottom: 6px;
+}
+
+.btn-style-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    writing-mode: vertical-rl;
+    text-orientation: upright;
+    letter-spacing: 2px;
+    padding: 12px 7px;
+    font-size: 0.9rem;
+    font-weight: 700;
+    border-radius: 6px;
+    border: 1.5px solid #adb5bd;
+    background: #fff;
+    color: #333;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+
+.btn-style-toggle:hover {
+    border-color: #333;
+    background: #f1f3f5;
+}
+
+.btn-style-toggle.active {
+    background: #111;
+    color: #fff;
+    border-color: #111;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
+}
+
+.custom-kw-input-group {
+    display: flex;
+    flex: 1;
+    min-width: 210px;
+    gap: 6px;
+}
+
+.custom-kw-input {
+    flex: 1;
+    min-width: 0;
+    padding: 7px 10px;
+    font-size: 0.9rem;
+    border: 1px solid #ced4da;
+    border-radius: 6px;
+    outline: none;
+    background: #fff;
+}
+
+.custom-kw-input:focus {
+    border-color: #007aff;
+}
+
+.btn-add-kw {
+    padding: 7px 12px;
+    font-size: 0.88rem;
+    font-weight: 700;
+    background: #343a40;
+    color: #fff;
+    border: none;
+    border-radius: 6px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 0.15s ease;
+}
+
+.btn-add-kw:hover {
+    background: #111;
+}
+
+.style-toolbar-chips {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.kw-chip-list,
+.kw-suggestion-list {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.kw-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 8px;
+    font-size: 0.82rem;
+    font-weight: 700;
+    background: #fff;
+    color: #111;
+    border: 1.5px solid #111;
+    border-radius: 4px;
+}
+
+.kw-chip-remove {
+    background: none;
+    border: none;
+    color: #d32f2f;
+    font-weight: 700;
+    cursor: pointer;
+    font-size: 0.85rem;
+    line-height: 1;
+    padding: 0 1px;
+}
+
+.kw-suggestion-label {
+    font-size: 0.78rem;
+    color: #666;
+}
+
+.btn-kw-suggest {
+    padding: 2px 7px;
+    font-size: 0.78rem;
+    background: #e9ecef;
+    color: #333;
+    border: 1px dashed #adb5bd;
+    border-radius: 4px;
+    cursor: pointer;
+    transition: all 0.15s ease;
+}
+
+.btn-kw-suggest:hover {
+    background: #dee2e6;
+    border-color: #333;
 }
 
 /* ================= 標籤實體預覽區 ================= */
@@ -430,7 +606,7 @@ body.mode-tai .custom-select-input {
     aspect-ratio: 62 / 23;
     position: relative;
     flex-shrink: 0;
-    margin: 0 auto 6px auto;
+    margin: 0;
 }
 
 #print-area {
@@ -469,6 +645,32 @@ body.mode-tai .custom-select-input {
 
 .col-left {
     grid-row: span 3;
+}
+
+/* 標籤實體效果：1-1 廠商雙線內框 */
+.col-left.vendor-alert-box::after {
+    content: '';
+    position: absolute;
+    inset: 1.5px;
+    border: 1.2px solid #000;
+    pointer-events: none;
+    box-sizing: border-box;
+}
+
+.col-left.vendor-alert-box .auto-fit-left {
+    padding: 3px 5px;
+}
+
+/* 標籤實體效果：2-1 關鍵字加方框 */
+.kw-box {
+    display: inline-block;
+    border: 1.2px solid #000;
+    border-radius: 1.5px;
+    padding: 0 2px;
+    margin: 0 1px;
+    line-height: 1.05;
+    box-sizing: border-box;
+    vertical-align: middle;
 }
 
 .auto-fit-left,
@@ -737,7 +939,7 @@ body.mode-tai .custom-select-input {
     font-size: 1.3rem;
 }
 
-/* 清單中的單位徽章 */
+/* 清單中的單位與視覺標記徽章 */
 .mode-badge {
     display: inline-block;
     font-family: -apple-system, BlinkMacSystemFont, sans-serif;
@@ -759,6 +961,34 @@ body.mode-tai .custom-select-input {
     background-color: #fff3e0;
     color: #d97706;
     border: 1px solid #ffd8a8;
+}
+
+.style-badge-frame {
+    display: inline-block;
+    font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+    font-size: 0.75rem;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 4px;
+    border: 1.5px solid #111;
+    color: #111;
+    background: #fff;
+    vertical-align: 2px;
+    margin-right: 4px;
+}
+
+.style-badge-kw {
+    display: inline-block;
+    font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+    font-size: 0.75rem;
+    font-weight: 700;
+    padding: 1px 5px;
+    border-radius: 4px;
+    border: 1px solid #555;
+    color: #333;
+    background: #f1f3f5;
+    vertical-align: 2px;
+    margin-left: 4px;
 }
 
 .batch-item-actions {
@@ -1077,5 +1307,11 @@ body.mode-tai .custom-select-input {
         height: 100% !important;
         max-height: 100% !important;
         box-sizing: border-box;
+    }
+
+    .col-left.vendor-alert-box::after,
+    .kw-box {
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
     }
 }

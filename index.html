@@ -59,17 +59,15 @@
             <span class="unit-tag" id="unitTag">CM</span>
         </div>
 
-        <!-- CM 模式專用：即時換算複製區 -->
+        <!-- CM 模式專用：即時換算顯示區（台尺在左、公分在右） -->
         <div class="result-group cm-only" id="cmResultGroup">
             <div class="result-row">
                 <span class="result-label">台尺</span>
-                <input type="text" id="resultTai" class="result-input" readonly>
-                <button type="button" class="btn-copy" onclick="copyResult('resultTai')">複製</button>
+                <label id="resultTai" class="result-value"></label>
             </div>
             <div class="result-row">
                 <span class="result-label">公分</span>
-                <input type="text" id="resultCm" class="result-input" readonly>
-                <button type="button" class="btn-copy" onclick="copyResult('resultCm')">複製</button>
+                <label id="resultCm" class="result-value"></label>
             </div>
         </div>
 
@@ -78,7 +76,7 @@
             <div class="line-tag-group" id="tagGroup2">
                 <div class="tag-header">
                     <span id="tagGroup2Title">附件快速選項</span>
-                    <button type="button" class="btn-add-select" id="btnAddSelect2" onclick="addSelect(2)">+ 增加附件</button>
+                    <button type="button" class="btn-add-select" id="btnAddSelect2" onclick="addSelect(2)">增加附件</button>
                 </div>
                 <div id="select-container-2" class="select-container"></div>
             </div>
@@ -94,32 +92,44 @@
 
         <!-- 標籤實體預覽區 (62mm x 23mm) -->
         <div class="label-preview-container">
-            <div class="preview-title">標籤預覽 (點擊可直接編輯文字，廠商可點擊搜尋)</div>
-            <div class="preview-scale-wrapper">
-                <div id="print-area">
-                    <div class="label-grid">
-                        <div class="grid-cell col-left">
-                            <div class="auto-fit-left" id="preview-vendor" onclick="openVendorModal()" title="點擊選擇或輸入廠商">廠商名稱</div>
-                        </div>
+            <div class="preview-stage-row">
+                <button type="button" id="btnVendorBox" class="btn-style-toggle" onclick="toggleVendorBox()" title="在廠商欄多圍一圈雙線內框（二次加工警示）">
+                    <span class="toggle-icon">▢</span> 廠商加外框
+                </button>
 
-                        <div class="grid-cell">
-                            <div class="auto-fit-right" id="label-item-1" contenteditable="true" spellcheck="false"
-                                 onclick="selectAllText(this)" oninput="handleManualEdit(this)"></div>
-                        </div>
-
-                        <div class="grid-cell">
-                            <div class="auto-fit-right" id="label-wrapper-2" onclick="focusEditable(2)">
-                                <span id="label-item-2" class="editable-span" contenteditable="true" spellcheck="false"
-                                      onclick="selectAllText(this); event.stopPropagation();"
-                                      oninput="handleManualEdit(document.getElementById('label-wrapper-2'))"></span><span id="label-tags-2" class="readonly-tags"></span>
+                <div class="preview-scale-wrapper">
+                    <div id="print-area">
+                        <div class="label-grid">
+                            <div class="grid-cell col-left" id="preview-vendor-cell">
+                                <div class="auto-fit-left" id="preview-vendor" onclick="openVendorModal()" title="點擊選擇或輸入廠商">廠商名稱</div>
                             </div>
-                        </div>
 
-                        <div class="grid-cell">
-                            <div class="auto-fit-right" id="label-wrapper-3" onclick="focusEditable(3)">
-                                <span id="label-item-3" class="editable-span" contenteditable="true" spellcheck="false"
-                                      onclick="selectAllText(this); event.stopPropagation();"
-                                      oninput="handleManualEdit(document.getElementById('label-wrapper-3'))"></span><span id="label-tags-3" class="readonly-tags"></span>
+                            <div class="grid-cell">
+                                <div class="auto-fit-right" id="label-item-1" contenteditable="true" spellcheck="false"
+                                     onclick="selectAllText(this)"
+                                     onfocus="handleEditableFocus(this)"
+                                     onblur="handleEditableBlur(this)"
+                                     oninput="handleManualEdit(this)"></div>
+                            </div>
+
+                            <div class="grid-cell">
+                                <div class="auto-fit-right" id="label-wrapper-2" onclick="focusEditable(2)">
+                                    <span id="label-item-2" class="editable-span" contenteditable="true" spellcheck="false"
+                                          onclick="selectAllText(this); event.stopPropagation();"
+                                          onfocus="handleEditableFocus(this)"
+                                          onblur="handleEditableBlur(this)"
+                                          oninput="handleManualEdit(document.getElementById('label-wrapper-2'))"></span><span id="label-tags-2" class="readonly-tags"></span>
+                                </div>
+                            </div>
+
+                            <div class="grid-cell">
+                                <div class="auto-fit-right" id="label-wrapper-3" onclick="focusEditable(3)">
+                                    <span id="label-item-3" class="editable-span" contenteditable="true" spellcheck="false"
+                                          onclick="selectAllText(this); event.stopPropagation();"
+                                          onfocus="handleEditableFocus(this)"
+                                          onblur="handleEditableBlur(this)"
+                                          oninput="handleManualEdit(document.getElementById('label-wrapper-3'))"></span><span id="label-tags-3" class="readonly-tags"></span>
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -151,7 +161,7 @@
                 <label class="checkbox-label">
                     <input type="checkbox" id="selectAllCheckbox" class="batch-checkbox" onchange="toggleSelectAll(this)"> 全選
                 </label>
-                <button type="button" id="btnBatchApply" class="btn-batch-apply" onclick="applyToSelected()">套用預覽「廠商與附件」至勾選項目</button>
+                <button type="button" id="btnBatchApply" class="btn-batch-apply" onclick="applyToSelected()">套用預覽「廠商、外框與附件」至勾選項目</button>
             </div>
 
             <div class="batch-list" id="batchListContainer"></div>

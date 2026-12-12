@@ -10,12 +10,20 @@
     const vendorData = CONFIG.vendors;
     const accessoryPriority = CONFIG.accessoryPriority;
     const dropdownOptions = CONFIG.dropdownOptions;
+    const visualDefaults = CONFIG.visualDefaults || { alwaysBoxKeywords: [], quickBoxSuggestions: [] };
+    const alwaysBoxKeywords = Array.isArray(visualDefaults.alwaysBoxKeywords) ? visualDefaults.alwaysBoxKeywords : [];
 
     // ================= DOM 參照 =================
     const vendorModal = document.getElementById('vendorModal');
     const vendorInput = document.getElementById('vendorInput');
     const vendorDropdown = document.getElementById('vendorDropdown');
     const previewVendor = document.getElementById('preview-vendor');
+    const previewVendorCell = document.getElementById('preview-vendor-cell');
+
+    const btnVendorBox = document.getElementById('btnVendorBox');
+    const customBoxKwInput = document.getElementById('customBoxKwInput');
+    const customBoxKwList = document.getElementById('customBoxKwList');
+    const quickBoxSuggestionsEl = document.getElementById('quickBoxSuggestions');
 
     const pageTitleEl = document.getElementById('pageTitle');
     const btnModeCm = document.getElementById('btnModeCm');
@@ -52,6 +60,12 @@
     let batchItems = [];
     let editIndex = -1;
 
+    // 視覺標記狀態（1-1 廠商外框、2-1 自訂加框關鍵字）
+    let vendorBox = false;
+    // null = 依加框附件自動連動；true/false = 使用者手動指定（按下取消或開啟）
+    let vendorBoxManualState = null;
+    let customBoxKeywords = [];
+
     // 廠商搜尋狀態
     let currentHighlightIndex = -1;
     let filteredVendors = [];
@@ -87,6 +101,10 @@
             .replace(/'/g, '&#039;');
     }
 
+    function escapeRegExp(str) {
+        return String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    }
+
     function getCleanText(el) {
         if (!el) return '';
         return (el.innerText || '').replace(/\r?\n/g, '').trim();
@@ -118,18 +136,255 @@
         return line === 3 ? selectContainer3 : selectContainer2;
     }
 
-    function getSelectsRaw(line) {
+    function getSelectItemsRaw(line) {
         const container = getSelectContainer(line);
         if (!container) return [];
-        return Array.from(container.querySelectorAll('input')).map(inp => inp.value);
+        return Array.from(container.querySelectorAll('.select-wrapper')).map(wrapper => {
+            const inp = wrapper.querySelector('input');
+            const boxBtn = wrapper.querySelector('.btn-box-select');
+            return {
+                value: inp ? inp.value : '',
+                boxed: boxBtn ? boxBtn.classList.contains('active') : false
+            };
+        });
+    }
+
+    function getSelectItems(line) {
+        return getSelectItemsRaw(line)
+            .map(item => ({ value: item.value.trim(), boxed: !!item.boxed }))
+            .filter(item => item.value !== '');
     }
 
     function getSelects(line) {
-        const container = getSelectContainer(line);
-        if (!container) return [];
-        return Array.from(container.querySelectorAll('input'))
-            .map(inp => inp.value.trim())
-            .filter(v => v !== '');
+        return getSelectItems(line).map(item => item.value);
+    }
+
+    function getSelectBoxes(line) {
+        return getSelectItems(line).map(item => item.boxed);
+    }
+
+    // ================= 視覺標記渲染引擎 (1-1 與 2-1) =================
+    function getEffectiveBoxKeywords(extraKeywords = customBoxKeywords) {
+        return [...new Set([
+            ...alwaysBoxKeywords,
+            ...(Array.isArray(extraKeywords) ? extraKeywords : [])
+        ].map(k => String(k).trim()).filter(Boolean))];
+    }
+
+    function isAlwaysBoxedValue(val) {
+        if (!val) return false;
+        return alwaysBoxKeywords.some(kw => kw && String(val).includes(kw));
+    }
+
+    function hasAnyBoxedContent() {
+        const l2Items = getSelectItems(2);
+        const l3Items = currentMode === 'tai' ? getSelectItems(3) : [];
+        const allSelectItems = [...l2Items, ...l3Items];
+
+        // 1. 任何附件點亮「框」（含預設自動亮起、未手動取消者）
+        if (allSelectItems.some(item => item.boxed)) return true;
+
+        // 2. 手動輸入的標籤文字命中預設加框字或自訂加框字
+        const effectiveKws = getEffectiveBoxKeywords();
+        if (effectiveKws.length > 0) {
+            const manualTexts = [
+                getCleanText(labelItem1),
+                getCleanText(labelItem2),
+                getCleanText(labelItem3)
+            ].filter(Boolean);
+
+            if (manualTexts.some(txt => effectiveKws.some(kw => txt.includes(kw)))) {
+                return true;
+            }
+        }
+
+        // 3. 附件命中自訂加框字（相容舊檔）
+        if (customBoxKeywords.length > 0) {
+            if (allSelectItems.some(item => customBoxKeywords.some(kw => kw && item.value.includes(kw)))) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    function syncAutoVendorBox() {
+        if (vendorBoxManualState !== null) return;
+        const shouldBox = hasAnyBoxedContent();
+        if (vendorBox !== shouldBox) {
+            vendorBox = shouldBox;
+            renderVendorBoxUI();
+        }
+    }
+
+    function renderKeywordsHtml(rawText, keywords) {
+        const text = String(rawText ?? '');
+        if (!text) return '';
+
+        const validKws = [...new Set((Array.isArray(keywords) ? keywords : [])
+            .map(k => String(k).trim()).filter(Boolean))];
+        if (validKws.length === 0) return escapeHtml(text);
+
+        validKws.sort((a, b) => b.length - a.length);
+        const regex = new RegExp(`(${validKws.map(escapeRegExp).join('|')})`, 'g');
+
+        return text.split(regex).map(part => {
+            if (!part) return '';
+            if (validKws.includes(part)) {
+                return `<span class="kw-box">${escapeHtml(part)}</span>`;
+            }
+            return escapeHtml(part);
+        }).join('');
+    }
+
+    function renderHighlightedTextHtml(rawText, extraKeywords) {
+        return renderKeywordsHtml(rawText, getEffectiveBoxKeywords(extraKeywords));
+    }
+
+    function renderSelectTagsHtml(selectValues, selectBoxes, extraKeywords) {
+        const list = Array.isArray(selectValues) ? selectValues : [];
+        const boxes = Array.isArray(selectBoxes) ? selectBoxes : [];
+        if (list.length === 0) return '';
+
+        const parts = list.map((val, idx) => {
+            if (boxes[idx]) {
+                return `<span class="kw-box">${escapeHtml(val)}</span>`;
+            }
+            return renderKeywordsHtml(val, extraKeywords);
+        });
+        return ' ' + parts.join('.');
+    }
+
+    function renderVendorBoxUI() {
+        if (previewVendorCell) {
+            previewVendorCell.classList.toggle('vendor-alert-box', !!vendorBox);
+        }
+        if (btnVendorBox) {
+            btnVendorBox.classList.toggle('active', !!vendorBox);
+            const icon = btnVendorBox.querySelector('.toggle-icon');
+            if (icon) icon.textContent = vendorBox ? '▣' : '▢';
+        }
+        autoFitLeft(previewVendor);
+    }
+
+    function toggleVendorBox() {
+        flushPendingHistory();
+        vendorBox = !vendorBox;
+        const autoExpected = hasAnyBoxedContent();
+        vendorBoxManualState = (vendorBox === autoExpected) ? null : vendorBox;
+        renderVendorBoxUI();
+        saveHistory(vendorBox ? '手動開啟廠商雙線外框' : '手動取消廠商雙線外框');
+    }
+
+    function renderCustomBoxKeywordsUI() {
+        if (customBoxKwList) {
+            customBoxKwList.innerHTML = '';
+            customBoxKeywords.forEach((kw, idx) => {
+                const chip = document.createElement('span');
+                chip.className = 'kw-chip';
+                chip.innerHTML = `<span>${escapeHtml(kw)}</span><button type="button" class="kw-chip-remove" title="移除" onclick="removeCustomBoxKeyword(${idx})">✕</button>`;
+                customBoxKwList.appendChild(chip);
+            });
+        }
+
+        if (quickBoxSuggestionsEl) {
+            const suggestions = (visualDefaults.quickBoxSuggestions || []).filter(
+                s => !customBoxKeywords.includes(s) && !alwaysBoxKeywords.includes(s)
+            );
+            quickBoxSuggestionsEl.innerHTML = '';
+            if (suggestions.length > 0) {
+                const lbl = document.createElement('span');
+                lbl.className = 'kw-suggestion-label';
+                lbl.textContent = '常用：';
+                quickBoxSuggestionsEl.appendChild(lbl);
+
+                suggestions.forEach(kw => {
+                    const btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.className = 'btn-kw-suggest';
+                    btn.textContent = `+ ${kw}`;
+                    btn.onclick = () => addCustomBoxKeyword(kw);
+                    quickBoxSuggestionsEl.appendChild(btn);
+                });
+            }
+        }
+    }
+
+    function addCustomBoxKeyword(presetKw) {
+        const kw = typeof presetKw === 'string'
+            ? presetKw.trim()
+            : (customBoxKwInput ? customBoxKwInput.value.trim() : '');
+
+        if (!kw) return;
+        if (alwaysBoxKeywords.includes(kw)) {
+            showToast(`「${kw}」已是預設加框選項`);
+            if (customBoxKwInput && typeof presetKw !== 'string') customBoxKwInput.value = '';
+            return;
+        }
+        if (customBoxKeywords.includes(kw)) {
+            showToast(`「${kw}」已在加框清單中`);
+            if (customBoxKwInput && typeof presetKw !== 'string') customBoxKwInput.value = '';
+            return;
+        }
+
+        flushPendingHistory();
+        customBoxKeywords.push(kw);
+        if (customBoxKwInput && typeof presetKw !== 'string') customBoxKwInput.value = '';
+
+        renderCustomBoxKeywordsUI();
+        refreshAllPreviewHighlights();
+        syncAutoVendorBox();
+        saveHistory(`新增加框關鍵字：${kw}`);
+    }
+
+    function removeCustomBoxKeyword(index) {
+        if (index < 0 || index >= customBoxKeywords.length) return;
+        flushPendingHistory();
+        const removed = customBoxKeywords.splice(index, 1)[0];
+        renderCustomBoxKeywordsUI();
+        refreshAllPreviewHighlights();
+        syncAutoVendorBox();
+        saveHistory(`移除加框關鍵字：${removed}`);
+    }
+
+    function applyEditableHighlight(el) {
+        if (!el || document.activeElement === el) return;
+        const plain = getCleanText(el);
+        el.innerHTML = renderHighlightedTextHtml(plain, customBoxKeywords);
+    }
+
+    function refreshAllPreviewHighlights() {
+        applyEditableHighlight(labelItem1);
+        applyEditableHighlight(labelItem2);
+        applyEditableHighlight(labelItem3);
+        updateLabelFromSelects(2, true);
+        updateLabelFromSelects(3, true);
+        autoFitAll();
+    }
+
+    function handleEditableFocus(el) {
+        if (!el) return;
+        const plain = getCleanText(el);
+        if (el.innerHTML !== escapeHtml(plain)) {
+            el.textContent = plain;
+        }
+    }
+
+    function handleEditableBlur(el) {
+        if (!el) return;
+        applyEditableHighlight(el);
+        syncAutoVendorBox();
+        const wrapper = el.closest('.auto-fit-right') || el;
+        autoFitRight(wrapper);
+    }
+
+    if (customBoxKwInput) {
+        customBoxKwInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                addCustomBoxKeyword();
+            }
+        });
     }
 
     // ================= 模式切換邏輯 =================
@@ -147,7 +402,7 @@
         if (pageTitleEl) pageTitleEl.textContent = `${meta.label} 標籤`;
         if (unitTagEl) unitTagEl.textContent = meta.unitTag;
         if (tagGroup2TitleEl) tagGroup2TitleEl.textContent = validMode === 'cm' ? '附件快速選項' : '細項二 快速選項';
-        if (btnAddSelect2El) btnAddSelect2El.textContent = validMode === 'cm' ? '+ 增加附件' : '+ 增加';
+        if (btnAddSelect2El) btnAddSelect2El.textContent = validMode === 'cm' ? '增加附件' : '+ 增加';
         if (btnBatchApplyEl) btnBatchApplyEl.textContent = meta.applyButtonText;
 
         document.title = `${meta.label} 標籤 | ${CONFIG.appName}`;
@@ -160,27 +415,26 @@
         const prevMode = currentMode;
         isRestoringState = true;
 
-        // 切換模式時一律清空高/寬輸入框與換算結果，避免不同單位數字誤用（不影響右側已儲存的批次清單）
         if (heightInput) heightInput.value = '';
         if (widthInput) widthInput.value = '';
-        if (resultTai) resultTai.value = '';
-        if (resultCm) resultCm.value = '';
+        if (resultTai) resultTai.textContent = '';
+        if (resultCm) resultCm.textContent = '';
 
-        // 清除預覽標籤上的舊單位尺寸數字
         clearLabelDimension(labelItem1, false);
 
         if (prevMode === 'cm' && newMode === 'tai') {
             clearLabelDimension(labelItem3, true);
         } else if (prevMode === 'tai' && newMode === 'cm') {
             if (selectContainer3) selectContainer3.innerHTML = '';
-            if (labelTags3) labelTags3.textContent = '';
-            if (labelItem3) labelItem3.innerText = '';
+            if (labelTags3) labelTags3.innerHTML = '';
+            if (labelItem3) labelItem3.textContent = '';
         }
 
         setModeUI(newMode);
 
         updatePreviewScale();
-        autoFitAll();
+        refreshAllPreviewHighlights();
+        syncAutoVendorBox();
 
         isRestoringState = false;
         saveHistory(`切換為 ${CONFIG.modes[newMode].label} 模式`);
@@ -192,7 +446,6 @@
         const emptyResult = { midSelects: [], midText: '', botSelects: [], botText: '' };
         if (!rawText) return emptyResult;
 
-        // 1. 自動校正與防呆（處理 AI 可能插入的多餘空格或箭頭符號）
         const standardizedText = String(rawText)
             .replace(/\+?\s*鎖\s*洞\s*[↓下]/g, '+鎖洞▼')
             .replace(/\+?\s*鎖\s*洞\s*[↑上]/g, '+鎖洞▲')
@@ -200,24 +453,18 @@
             .replace(/(\d)\s+(cm|公分)/gi, '$1$2')
             .replace(/(內左|內右|外左|外右)/g, ' $1 ');
 
-        // 2. 換行轉空格
         const cleanRaw = standardizedText.replace(/[\r\n]+/g, ' ');
 
-        // 3. 複合詞保護
         const protectedText = cleanRaw
             .replace(/鎖\+強/g, '鎖_PLUS_強')
             .replace(/左右\+1支/g, '左右_PLUS_1支')
             .replace(/四邊\+1支/g, '四邊_PLUS_1支')
             .replace(/四\+1支/g, '四_PLUS_1支');
 
-        // 4. 將其餘 '+' 前面統一補空格再分割
         const formattedText = protectedText.replace(/\+/g, ' +');
         let rawItems = formattedText.split(/[\s\/,]+/).filter(Boolean);
-
-        // 5. 還原複合詞的 '+'
         rawItems = rawItems.map(item => item.replace(/_PLUS_/g, '+'));
 
-        // 6. 白名單智慧過濾
         const validItems = rawItems.filter(item => {
             const baseKey = item.replace(/[\d.]+(cm|公分)?$/i, '');
             if (Object.prototype.hasOwnProperty.call(accessoryPriority, baseKey)) return true;
@@ -236,7 +483,6 @@
             return /^\+?鎖洞[▲▼]/.test(item) ? 20 : 99;
         };
 
-        // 7. 依優先順序排序並去重
         validItems.sort((a, b) => getPriority(a) - getPriority(b));
         const uniqueItems = [...new Set(validItems)];
 
@@ -254,18 +500,11 @@
             return { selects, text: texts.join('.') };
         };
 
-        // CM 模式：全部集中放在第 2 行
         if (mode === 'cm') {
             const mid = splitToSelectAndText(uniqueItems);
-            return {
-                midSelects: mid.selects,
-                midText: mid.text,
-                botSelects: [],
-                botText: ''
-            };
+            return { midSelects: mid.selects, midText: mid.text, botSelects: [], botText: '' };
         }
 
-        // 台尺模式：以權重 20 為分界並自動平衡第 2、3 行
         let itemsTop = uniqueItems.filter(item => getPriority(item) < 20);
         let itemsBot = uniqueItems.filter(item => getPriority(item) >= 20);
 
@@ -403,20 +642,27 @@
 
     // ================= 歷史紀錄 (Undo / Redo) =================
     function captureState() {
+        const l2Raw = getSelectItemsRaw(2);
+        const l3Raw = getSelectItemsRaw(3);
         return {
             mode: currentMode,
             batchItems: JSON.parse(JSON.stringify(batchItems)),
             editIndex: editIndex,
             height: heightInput ? heightInput.value : '',
             width: widthInput ? widthInput.value : '',
-            resultTai: resultTai ? resultTai.value : '',
-            resultCm: resultCm ? resultCm.value : '',
+            resultTai: resultTai ? resultTai.textContent : '',
+            resultCm: resultCm ? resultCm.textContent : '',
             vendor: previewVendor ? previewVendor.innerText : '廠商名稱',
-            line1: labelItem1 ? labelItem1.innerText : '',
-            line2Text: labelItem2 ? labelItem2.innerText : '',
-            line2Selects: getSelectsRaw(2),
-            line3Text: labelItem3 ? labelItem3.innerText : '',
-            line3Selects: getSelectsRaw(3)
+            vendorBox: !!vendorBox,
+            vendorBoxManualState: vendorBoxManualState,
+            customBoxKeywords: [...customBoxKeywords],
+            line1: getCleanText(labelItem1),
+            line2Text: getCleanText(labelItem2),
+            line2Selects: l2Raw.map(i => i.value),
+            line2SelectBoxes: l2Raw.map(i => i.boxed),
+            line3Text: getCleanText(labelItem3),
+            line3Selects: l3Raw.map(i => i.value),
+            line3SelectBoxes: l3Raw.map(i => i.boxed)
         };
     }
 
@@ -494,16 +740,20 @@
         }
     }
 
-    function populateSelects(lineNumber, values) {
+    function populateSelects(lineNumber, values, boxes = null) {
         const container = getSelectContainer(lineNumber);
         if (!container) return;
         container.innerHTML = '';
-        (values || []).forEach(val => {
-            addSelect(lineNumber);
+        const hasExplicitBoxes = Array.isArray(boxes);
+        (values || []).forEach((val, idx) => {
+            const shouldBox = hasExplicitBoxes && typeof boxes[idx] === 'boolean'
+                ? boxes[idx]
+                : isAlwaysBoxedValue(val);
+            addSelect(lineNumber, shouldBox);
             const inputs = container.querySelectorAll('input');
             if (inputs.length > 0) inputs[inputs.length - 1].value = val;
         });
-        updateLabelFromSelects(lineNumber);
+        updateLabelFromSelects(lineNumber, true);
     }
 
     function applyState(snapshot) {
@@ -517,19 +767,25 @@
 
         if (heightInput) heightInput.value = snapshot.height || '';
         if (widthInput) widthInput.value = snapshot.width || '';
-        if (resultTai) resultTai.value = snapshot.resultTai || '';
-        if (resultCm) resultCm.value = snapshot.resultCm || '';
+        if (resultTai) resultTai.textContent = snapshot.resultTai || '';
+        if (resultCm) resultCm.textContent = snapshot.resultCm || '';
 
         if (previewVendor) previewVendor.innerText = snapshot.vendor || '廠商名稱';
-        if (labelItem1) labelItem1.innerText = snapshot.line1 || '';
-        if (labelItem2) labelItem2.innerText = snapshot.line2Text || '';
-        if (labelItem3) labelItem3.innerText = snapshot.line3Text || '';
+        vendorBox = !!snapshot.vendorBox;
+        vendorBoxManualState = snapshot.vendorBoxManualState !== undefined ? snapshot.vendorBoxManualState : null;
+        customBoxKeywords = Array.isArray(snapshot.customBoxKeywords) ? [...snapshot.customBoxKeywords] : [];
 
-        populateSelects(2, snapshot.line2Selects);
-        populateSelects(3, snapshot.line3Selects);
+        if (labelItem1) labelItem1.textContent = snapshot.line1 || '';
+        if (labelItem2) labelItem2.textContent = snapshot.line2Text || '';
+        if (labelItem3) labelItem3.textContent = snapshot.line3Text || '';
 
+        populateSelects(2, snapshot.line2Selects, snapshot.line2SelectBoxes);
+        populateSelects(3, snapshot.line3Selects, snapshot.line3SelectBoxes);
+
+        renderVendorBoxUI();
+        renderCustomBoxKeywordsUI();
         updatePreviewScale();
-        autoFitAll();
+        refreshAllPreviewHighlights();
         updateBatchUI();
 
         isRestoringState = false;
@@ -627,6 +883,7 @@
 
     function handleManualEdit(el) {
         autoFitRight(el);
+        syncAutoVendorBox();
         scheduleHistorySave('編輯標籤文字');
     }
 
@@ -648,22 +905,25 @@
 
     function updateLabelKeepText(labelEl, newDim, isCm) {
         if (!labelEl) return;
-        const currentText = (labelEl.innerText || '').replace(/\r?\n/g, '');
+        const currentText = getCleanText(labelEl);
         const regex = isCm ? /^[\d.]+\s*\*\s*[\d.]+\s*cm/i : /^[\d.]+\s*\*\s*[\d.]+/;
+        let nextText = '';
         if (currentText.trim() === '') {
-            labelEl.innerText = newDim;
+            nextText = newDim;
         } else if (regex.test(currentText)) {
-            labelEl.innerText = currentText.replace(regex, newDim);
+            nextText = currentText.replace(regex, newDim);
         } else {
-            labelEl.innerText = `${newDim} ${currentText}`;
+            nextText = `${newDim} ${currentText}`;
         }
+        labelEl.innerHTML = renderHighlightedTextHtml(nextText, customBoxKeywords);
     }
 
     function clearLabelDimension(labelEl, isCm) {
         if (!labelEl) return;
-        const currentText = (labelEl.innerText || '').replace(/\r?\n/g, '');
+        const currentText = getCleanText(labelEl);
         const regex = isCm ? /^[\d.]+\s*\*\s*[\d.]+\s*cm\s*/i : /^[\d.]+\s*\*\s*[\d.]+\s*/;
-        labelEl.innerText = currentText.replace(regex, '');
+        const nextText = currentText.replace(regex, '');
+        labelEl.innerHTML = renderHighlightedTextHtml(nextText, customBoxKeywords);
     }
 
     function updateCalculations(silent = false) {
@@ -677,14 +937,14 @@
                 const taiStr = `${calculateTai(hVal)}*${calculateTai(wVal)}`;
                 const cmStr = `${hVal}*${wVal}cm`;
 
-                if (resultTai) resultTai.value = taiStr;
-                if (resultCm) resultCm.value = cmStr;
+                if (resultTai) resultTai.textContent = taiStr;
+                if (resultCm) resultCm.textContent = cmStr;
 
                 updateLabelKeepText(labelItem1, taiStr, false);
                 updateLabelKeepText(labelItem3, cmStr, true);
             } else {
-                if (resultTai) resultTai.value = '';
-                if (resultCm) resultCm.value = '';
+                if (resultTai) resultTai.textContent = '';
+                if (resultCm) resultCm.textContent = '';
 
                 clearLabelDimension(labelItem1, false);
                 clearLabelDimension(labelItem3, true);
@@ -709,52 +969,26 @@
         }
     }
 
-    function copyResult(elementId) {
-        const targetInput = document.getElementById(elementId);
-        if (!targetInput || !targetInput.value) return;
-
-        const onCopied = () => {
-            clearSizeInputs();
-            showToast(`已複製：${targetInput.value}`);
-        };
-
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-            navigator.clipboard.writeText(targetInput.value)
-                .then(onCopied)
-                .catch(() => fallbackCopy(targetInput, onCopied));
-        } else {
-            fallbackCopy(targetInput, onCopied);
-        }
-    }
-
-    function fallbackCopy(targetInput, onCopied) {
-        targetInput.select();
-        document.execCommand('copy');
-        if (onCopied) onCopied();
-    }
-
-    function clearSizeInputs() {
-        if (heightInput) {
-            heightInput.value = '';
-            heightInput.focus();
-        }
-        if (widthInput) widthInput.value = '';
-    }
-
     function resetForm() {
         flushPendingHistory();
         if (heightInput) heightInput.value = '';
         if (widthInput) widthInput.value = '';
-        if (resultTai) resultTai.value = '';
-        if (resultCm) resultCm.value = '';
+        if (resultTai) resultTai.textContent = '';
+        if (resultCm) resultCm.textContent = '';
 
-        if (labelItem1) labelItem1.innerText = '';
-        if (labelItem2) labelItem2.innerText = '';
-        if (labelTags2) labelTags2.textContent = '';
+        vendorBox = false;
+        vendorBoxManualState = null;
+        customBoxKeywords = [];
+        renderVendorBoxUI();
+        renderCustomBoxKeywordsUI();
+
+        if (labelItem1) labelItem1.textContent = '';
+        if (labelItem2) labelItem2.textContent = '';
+        if (labelTags2) labelTags2.innerHTML = '';
         if (selectContainer2) selectContainer2.innerHTML = '';
 
-        if (labelItem3) labelItem3.innerText = '';
-        if (labelTags3) labelTags3.textContent = '';
+        if (labelItem3) labelItem3.textContent = '';
+        if (labelTags3) labelTags3.innerHTML = '';
         if (selectContainer3) selectContainer3.innerHTML = '';
 
         autoFitAll();
@@ -766,7 +1000,7 @@
     }
 
     // ================= 附件下拉與拖曳排序 =================
-    function addSelect(lineNumber) {
+    function addSelect(lineNumber, isBoxed = false) {
         const container = getSelectContainer(lineNumber);
         if (!container) return;
         if (!isRestoringState) flushPendingHistory();
@@ -782,6 +1016,20 @@
         input.placeholder = '選擇或輸入';
         input.className = 'custom-select-input';
 
+        const boxBtn = document.createElement('button');
+        boxBtn.type = 'button';
+        boxBtn.textContent = '框';
+        boxBtn.title = '切換此附件是否加方框';
+        boxBtn.className = isBoxed ? 'btn-box-select active' : 'btn-box-select';
+        boxBtn.onclick = function () {
+            flushPendingHistory();
+            this.classList.toggle('active');
+            const currentContainer = this.closest('[id^="select-container-"]');
+            const currentLine = parseInt(currentContainer.id.split('-').pop(), 10);
+            updateLabelFromSelects(currentLine);
+            saveHistory('切換附件加框');
+        };
+
         const delBtn = document.createElement('button');
         delBtn.type = 'button';
         delBtn.textContent = '✕';
@@ -796,6 +1044,8 @@
         };
 
         input.oninput = function () {
+            // 選到預設清單的項目時自動亮起「框」，換成其他項目時自動熄滅，皆可再手動切換
+            boxBtn.classList.toggle('active', isAlwaysBoxedValue(this.value.trim()));
             const currentContainer = this.closest('[id^="select-container-"]');
             const currentLine = parseInt(currentContainer.id.split('-').pop(), 10);
             updateLabelFromSelects(currentLine);
@@ -814,6 +1064,7 @@
         });
 
         wrapper.appendChild(input);
+        wrapper.appendChild(boxBtn);
         wrapper.appendChild(delBtn);
         container.appendChild(wrapper);
 
@@ -894,16 +1145,21 @@
     setupDragAndDropForContainer(2);
     setupDragAndDropForContainer(3);
 
-    function updateLabelFromSelects(line) {
-        const values = getSelects(line);
+    function updateLabelFromSelects(line, skipAutoVendorSync = false) {
+        const items = getSelectItems(line);
+        const values = items.map(i => i.value);
+        const boxes = items.map(i => i.boxed);
         const tagsEl = line === 3 ? labelTags3 : labelTags2;
         const wrapperEl = line === 3 ? labelWrapper3 : labelWrapper2;
 
         if (tagsEl) {
-            tagsEl.textContent = values.length > 0 ? (' ' + values.join('.')) : '';
+            tagsEl.innerHTML = renderSelectTagsHtml(values, boxes, customBoxKeywords);
         }
         if (wrapperEl) {
             autoFitRight(wrapperEl);
+        }
+        if (!skipAutoVendorSync) {
+            syncAutoVendorBox();
         }
     }
 
@@ -928,13 +1184,17 @@
         const newItem = {
             mode: currentMode,
             vendor: vendor || '廠商名稱',
+            vendorBox: !!vendorBox,
+            boxKeywords: [...customBoxKeywords],
             line1: line1,
             line2: line2,
             line3: line3,
             line2Text: getCleanText(labelItem2),
             line2Selects: getSelects(2),
+            line2SelectBoxes: getSelectBoxes(2),
             line3Text: getCleanText(labelItem3),
             line3Selects: currentMode === 'tai' ? getSelects(3) : [],
+            line3SelectBoxes: currentMode === 'tai' ? getSelectBoxes(3) : [],
             vendorFs: autoFitLeft(previewVendor),
             line1Fs: autoFitRight(labelItem1),
             line2Fs: autoFitRight(labelWrapper2),
@@ -969,39 +1229,60 @@
         setModeUI(targetMode);
 
         if (previewVendor) previewVendor.innerText = item.vendor || '廠商名稱';
-        if (labelItem1) labelItem1.innerText = item.line1 || '';
+        vendorBox = !!item.vendorBox;
+        customBoxKeywords = Array.isArray(item.boxKeywords) ? [...item.boxKeywords] : [];
+
+        if (labelItem1) labelItem1.textContent = item.line1 || '';
 
         if (labelItem2) {
-            labelItem2.innerText = item.line2Text !== undefined ? item.line2Text : (item.line2 || '');
+            labelItem2.textContent = item.line2Text !== undefined ? item.line2Text : (item.line2 || '');
         }
-        populateSelects(2, item.line2Selects || []);
+        populateSelects(2, item.line2Selects || [], item.line2SelectBoxes || []);
 
         if (targetMode === 'tai') {
             if (labelItem3) {
-                labelItem3.innerText = item.line3Text !== undefined ? item.line3Text : (item.line3 || '');
+                labelItem3.textContent = item.line3Text !== undefined ? item.line3Text : (item.line3 || '');
             }
-            populateSelects(3, item.line3Selects || []);
+            populateSelects(3, item.line3Selects || [], item.line3SelectBoxes || []);
         } else {
             if (labelItem3) {
-                labelItem3.innerText = item.line3Text !== undefined ? item.line3Text : (item.line3 || '');
+                labelItem3.textContent = item.line3Text !== undefined ? item.line3Text : (item.line3 || '');
             }
             if (selectContainer3) selectContainer3.innerHTML = '';
-            if (labelTags3) labelTags3.textContent = '';
+            if (labelTags3) labelTags3.innerHTML = '';
         }
+
+        // 若儲存的狀態與自動推算不同，視為使用者曾手動指定
+        const autoExpected = hasAnyBoxedContent();
+        vendorBoxManualState = vendorBox !== autoExpected ? vendorBox : null;
 
         if (heightInput) heightInput.value = '';
         if (widthInput) widthInput.value = '';
-        if (resultTai) resultTai.value = '';
-        if (resultCm) resultCm.value = '';
+        if (resultTai) resultTai.textContent = '';
+        if (resultCm) resultCm.textContent = '';
 
         updateAddButtonState();
+        renderVendorBoxUI();
+        renderCustomBoxKeywordsUI();
         updatePreviewScale();
-        autoFitAll();
+        refreshAllPreviewHighlights();
         updateBatchUI();
 
         isRestoringState = false;
         saveHistory(`載入編輯 #${index + 1}`);
         window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function itemHasAnyBoxedKw(item) {
+        if (Array.isArray(item.boxKeywords) && item.boxKeywords.length > 0) return true;
+        if (Array.isArray(item.line2SelectBoxes) && item.line2SelectBoxes.some(Boolean)) return true;
+        if (Array.isArray(item.line3SelectBoxes) && item.line3SelectBoxes.some(Boolean)) return true;
+        const manualTexts = [
+            item.line1,
+            item.line2Text !== undefined ? item.line2Text : item.line2,
+            item.line3Text !== undefined ? item.line3Text : item.line3
+        ].filter(Boolean).join(' ');
+        return alwaysBoxKeywords.some(kw => kw && manualTexts.includes(kw));
     }
 
     function updateBatchUI() {
@@ -1029,6 +1310,14 @@
                 .map(text => escapeHtml(text))
                 .join(' / ');
 
+            const vendorBoxBadge = item.vendorBox
+                ? '<span class="style-badge-frame" title="廠商欄有雙線外框">外框</span>'
+                : '';
+
+            const kwBadge = itemHasAnyBoxedKw(item)
+                ? '<span class="style-badge-kw" title="包含加框關鍵字">含框字</span>'
+                : '';
+
             const isChecked = item.selected ? 'checked' : '';
 
             div.innerHTML = `
@@ -1037,8 +1326,8 @@
                     <span class="batch-item-text">
                         #${index + 1}
                         <span class="mode-badge ${badgeClass}">${escapeHtml(badgeLabel)}</span>
-                        [${escapeHtml(item.vendor)}]
-                        ${parts}
+                        ${vendorBoxBadge}[${escapeHtml(item.vendor)}]
+                        ${parts}${kwBadge}
                     </span>
                 </div>
                 <div class="batch-item-actions">
@@ -1081,16 +1370,20 @@
 
         const newVendor = getCleanText(previewVendor) || '廠商名稱';
         const newVendorFs = autoFitLeft(previewVendor);
+        const newVendorBox = !!vendorBox;
+        const newBoxKeywords = [...customBoxKeywords];
 
         const newLine2 = getCleanText(labelWrapper2);
         const newLine2Fs = autoFitRight(labelWrapper2);
         const newLine2Text = getCleanText(labelItem2);
         const newLine2Selects = getSelects(2);
+        const newLine2SelectBoxes = getSelectBoxes(2);
 
         const newLine3 = getCleanText(labelWrapper3);
         const newLine3Fs = autoFitRight(labelWrapper3);
         const newLine3Text = getCleanText(labelItem3);
         const newLine3Selects = getSelects(3);
+        const newLine3SelectBoxes = getSelectBoxes(3);
 
         const currentL1 = getCleanText(labelItem1);
         const taiRegex = /^[\d.]+\s*\*\s*[\d.]+\s*/;
@@ -1108,17 +1401,19 @@
 
             item.vendor = newVendor;
             item.vendorFs = newVendorFs;
+            item.vendorBox = newVendorBox;
+            item.boxKeywords = [...newBoxKeywords];
 
             item.line2 = newLine2;
             item.line2Fs = newLine2Fs;
             item.line2Text = newLine2Text;
             item.line2Selects = [...newLine2Selects];
+            item.line2SelectBoxes = [...newLine2SelectBoxes];
 
             const origDimL1Match = (item.line1 || '').match(taiRegex);
             const origDimL1 = origDimL1Match ? origDimL1Match[0].trim() : '';
             item.line1 = attachL1 ? `${origDimL1} ${attachL1}`.trim() : origDimL1;
 
-            // 第 3 行僅套用至相同模式的標籤，避免誤蓋公分尺寸或台尺備註
             if (currentMode === 'cm' && itemMode === 'cm') {
                 const origDimL3Match = (item.line3 || '').match(cmRegex);
                 const origDimL3 = origDimL3Match ? origDimL3Match[0].trim() : '';
@@ -1130,6 +1425,7 @@
                 item.line3Fs = newLine3Fs;
                 item.line3Text = newLine3Text;
                 item.line3Selects = [...newLine3Selects];
+                item.line3SelectBoxes = [...newLine3SelectBoxes];
             } else {
                 skippedCrossModeLine3++;
             }
@@ -1172,6 +1468,16 @@
     }
 
     // ================= 列印引擎 =================
+    function buildLinePrintHtml(baseText, selects, selectBoxes, fallbackLine, keywords) {
+        const hasSelects = Array.isArray(selects) && selects.length > 0;
+        if (baseText !== undefined || hasSelects) {
+            const textHtml = renderHighlightedTextHtml(baseText || '', keywords);
+            const tagsHtml = hasSelects ? renderSelectTagsHtml(selects, selectBoxes, keywords) : '';
+            return textHtml + tagsHtml;
+        }
+        return renderHighlightedTextHtml(fallbackLine || '', keywords);
+    }
+
     function createPrintPage(item) {
         const pageDiv = document.createElement('div');
         pageDiv.className = 'print-page';
@@ -1179,21 +1485,28 @@
         const labelGrid = document.createElement('div');
         labelGrid.className = 'label-grid';
 
-        const makeCell = (cellClass, textClass, fontSize, text) => {
+        const makeCell = (cellClass, textClass, fontSize, htmlContent) => {
             const cell = document.createElement('div');
             cell.className = cellClass;
             const inner = document.createElement('div');
             inner.className = textClass;
             inner.style.fontSize = fontSize;
-            inner.textContent = text;
+            inner.innerHTML = htmlContent;
             cell.appendChild(inner);
             return cell;
         };
 
-        labelGrid.appendChild(makeCell('grid-cell col-left', 'auto-fit-left', item.vendorFs || '16px', item.vendor || '廠商名稱'));
-        labelGrid.appendChild(makeCell('grid-cell', 'auto-fit-right', item.line1Fs || '22px', item.line1 || ''));
-        labelGrid.appendChild(makeCell('grid-cell', 'auto-fit-right', item.line2Fs || '22px', item.line2 || ''));
-        labelGrid.appendChild(makeCell('grid-cell', 'auto-fit-right', item.line3Fs || '22px', item.line3 || ''));
+        const keywords = Array.isArray(item.boxKeywords) ? item.boxKeywords : [];
+        const vendorCellClass = item.vendorBox ? 'grid-cell col-left vendor-alert-box' : 'grid-cell col-left';
+
+        const line1Html = renderHighlightedTextHtml(item.line1 || '', keywords);
+        const line2Html = buildLinePrintHtml(item.line2Text, item.line2Selects, item.line2SelectBoxes, item.line2, keywords);
+        const line3Html = buildLinePrintHtml(item.line3Text, item.line3Selects, item.line3SelectBoxes, item.line3, keywords);
+
+        labelGrid.appendChild(makeCell(vendorCellClass, 'auto-fit-left', item.vendorFs || '16px', escapeHtml(item.vendor || '廠商名稱')));
+        labelGrid.appendChild(makeCell('grid-cell', 'auto-fit-right', item.line1Fs || '22px', line1Html));
+        labelGrid.appendChild(makeCell('grid-cell', 'auto-fit-right', item.line2Fs || '22px', line2Html));
+        labelGrid.appendChild(makeCell('grid-cell', 'auto-fit-right', item.line3Fs || '22px', line3Html));
 
         pageDiv.appendChild(labelGrid);
         return pageDiv;
@@ -1206,9 +1519,17 @@
         const vendorText = getCleanText(previewVendor) || '廠商名稱';
         const item = {
             vendor: vendorText,
+            vendorBox: !!vendorBox,
+            boxKeywords: [...customBoxKeywords],
             line1: getCleanText(labelItem1),
             line2: getCleanText(labelWrapper2),
             line3: getCleanText(labelWrapper3),
+            line2Text: getCleanText(labelItem2),
+            line2Selects: getSelects(2),
+            line2SelectBoxes: getSelectBoxes(2),
+            line3Text: getCleanText(labelItem3),
+            line3Selects: currentMode === 'tai' ? getSelects(3) : [],
+            line3SelectBoxes: currentMode === 'tai' ? getSelectBoxes(3) : [],
             vendorFs: autoFitLeft(previewVendor),
             line1Fs: autoFitRight(labelItem1),
             line2Fs: autoFitRight(labelWrapper2),
@@ -1262,7 +1583,8 @@
         const baseHeight = printArea.offsetHeight;
         if (!baseWidth || !baseHeight) return;
 
-        const availableWidth = Math.max(1, container.clientWidth - 8);
+        const btnWidth = btnVendorBox ? btnVendorBox.offsetWidth + 14 : 0;
+        const availableWidth = Math.max(1, container.clientWidth - 8 - btnWidth);
         const scale = Math.min(2.25, availableWidth / baseWidth);
 
         printArea.style.setProperty('--preview-scale', scale);
@@ -1273,7 +1595,6 @@
     if (heightInput) heightInput.addEventListener('input', () => updateCalculations(false));
     if (widthInput) widthInput.addEventListener('input', () => updateCalculations(false));
 
-    // 防止滑鼠滾輪在數字輸入框意外變更數值
     document.addEventListener('wheel', () => {
         if (document.activeElement && document.activeElement.type === 'number') {
             document.activeElement.blur();
@@ -1290,7 +1611,7 @@
         if (previewContainer) resizeObserver.observe(previewContainer);
     }
 
-    // ================= JSON 儲存與讀取 (V2 標準格式) =================
+    // ================= JSON 儲存與讀取 (V3 標準格式，相容 V2) =================
     function determineBatchModeMeta(items) {
         const modes = new Set(items.map(it => it.mode || 'cm'));
         if (modes.size === 1) {
@@ -1316,13 +1637,17 @@
             items: batchItems.map(item => ({
                 mode: item.mode || 'cm',
                 vendor: item.vendor || '廠商名稱',
+                vendorBox: !!item.vendorBox,
+                boxKeywords: Array.isArray(item.boxKeywords) ? item.boxKeywords : [],
                 line1: item.line1 || '',
                 line2: item.line2 || '',
                 line3: item.line3 || '',
                 line2Text: item.line2Text || '',
                 line2Selects: Array.isArray(item.line2Selects) ? item.line2Selects : [],
+                line2SelectBoxes: Array.isArray(item.line2SelectBoxes) ? item.line2SelectBoxes : [],
                 line3Text: item.line3Text || '',
                 line3Selects: Array.isArray(item.line3Selects) ? item.line3Selects : [],
+                line3SelectBoxes: Array.isArray(item.line3SelectBoxes) ? item.line3SelectBoxes : [],
                 vendorFs: item.vendorFs || '16px',
                 line1Fs: item.line1Fs || '22px',
                 line2Fs: item.line2Fs || '22px',
@@ -1387,16 +1712,27 @@
 
     function normalizeBatchItem(rawItem, fallbackMode) {
         const mode = rawItem.mode && CONFIG.modes[rawItem.mode] ? rawItem.mode : (fallbackMode || 'cm');
+        const line2Selects = Array.isArray(rawItem.line2Selects) ? rawItem.line2Selects : [];
+        const line3Selects = mode === 'tai' && Array.isArray(rawItem.line3Selects) ? rawItem.line3Selects : [];
+
         return {
             mode,
             vendor: rawItem.vendor || '廠商名稱',
+            vendorBox: !!rawItem.vendorBox,
+            boxKeywords: Array.isArray(rawItem.boxKeywords) ? rawItem.boxKeywords : [],
             line1: rawItem.line1 || '',
             line2: rawItem.line2 || '',
             line3: rawItem.line3 || '',
             line2Text: rawItem.line2Text !== undefined ? rawItem.line2Text : (rawItem.line2 || ''),
-            line2Selects: Array.isArray(rawItem.line2Selects) ? rawItem.line2Selects : [],
+            line2Selects,
+            line2SelectBoxes: Array.isArray(rawItem.line2SelectBoxes)
+                ? rawItem.line2SelectBoxes.map(Boolean)
+                : line2Selects.map(val => isAlwaysBoxedValue(val)),
             line3Text: rawItem.line3Text !== undefined ? rawItem.line3Text : (rawItem.line3 || ''),
-            line3Selects: mode === 'tai' && Array.isArray(rawItem.line3Selects) ? rawItem.line3Selects : [],
+            line3Selects,
+            line3SelectBoxes: mode === 'tai' && Array.isArray(rawItem.line3SelectBoxes)
+                ? rawItem.line3SelectBoxes.map(Boolean)
+                : line3Selects.map(val => isAlwaysBoxedValue(val)),
             vendorFs: rawItem.vendorFs || '16px',
             line1Fs: rawItem.line1Fs || '22px',
             line2Fs: rawItem.line2Fs || '22px',
@@ -1508,7 +1844,7 @@
         readJsonFile(file, '拖曳讀取標籤檔');
     });
 
-    // ================= 網址資料解析（支援 ?data=、#data=、#zdata=、#zimport=、#local=） =================
+    // ================= 網址資料解析 =================
     async function decompressBase64Url(b64url) {
         let b64 = String(b64url).replace(/-/g, '+').replace(/_/g, '/');
         while (b64.length % 4) b64 += '=';
@@ -1528,26 +1864,16 @@
         const hash = window.location.hash ? window.location.hash.slice(1) : '';
         if (hash) {
             const hashParams = new URLSearchParams(hash);
-            if (hashParams.get('local')) {
-                return { kind: 'local', value: hashParams.get('local') };
-            }
-            if (hashParams.get('zimport')) {
-                return { kind: 'zlib', value: hashParams.get('zimport') };
-            }
-            if (hashParams.get('zdata')) {
-                return { kind: 'zlib', value: hashParams.get('zdata') };
-            }
+            if (hashParams.get('local')) return { kind: 'local', value: hashParams.get('local') };
+            if (hashParams.get('zimport')) return { kind: 'zlib', value: hashParams.get('zimport') };
+            if (hashParams.get('zdata')) return { kind: 'zlib', value: hashParams.get('zdata') };
             const plainHash = hashParams.get('data') || hashParams.get('import');
-            if (plainHash) {
-                return { kind: 'plain', value: plainHash };
-            }
+            if (plainHash) return { kind: 'plain', value: plainHash };
         }
 
         const searchParams = new URLSearchParams(window.location.search);
         const plainQuery = searchParams.get('data') || searchParams.get('import');
-        if (plainQuery) {
-            return { kind: 'plain', value: plainQuery };
-        }
+        if (plainQuery) return { kind: 'plain', value: plainQuery };
         return null;
     }
 
@@ -1575,13 +1901,19 @@
 
             if (heightInput) heightInput.value = item.height;
             if (widthInput) widthInput.value = item.width;
-            if (labelItem1) labelItem1.innerText = '';
-            if (labelItem2) labelItem2.innerText = '';
-            if (labelItem3) labelItem3.innerText = '';
-            if (labelTags2) labelTags2.textContent = '';
-            if (labelTags3) labelTags3.textContent = '';
+            if (labelItem1) labelItem1.textContent = '';
+            if (labelItem2) labelItem2.textContent = '';
+            if (labelItem3) labelItem3.textContent = '';
+            if (labelTags2) labelTags2.innerHTML = '';
+            if (labelTags3) labelTags3.innerHTML = '';
             if (selectContainer2) selectContainer2.innerHTML = '';
             if (selectContainer3) selectContainer3.innerHTML = '';
+
+            vendorBox = false;
+            vendorBoxManualState = null;
+            customBoxKeywords = [];
+            renderVendorBoxUI();
+            renderCustomBoxKeywordsUI();
 
             updateCalculations(true);
 
@@ -1592,7 +1924,7 @@
                     populateSelects(2, parsedRemarks.midSelects);
                 }
                 if (labelItem2 && parsedRemarks.midText) {
-                    labelItem2.innerText = parsedRemarks.midText;
+                    labelItem2.innerHTML = renderHighlightedTextHtml(parsedRemarks.midText, customBoxKeywords);
                 }
                 autoFitRight(labelWrapper2);
 
@@ -1601,11 +1933,14 @@
                         populateSelects(3, parsedRemarks.botSelects);
                     }
                     if (labelItem3 && parsedRemarks.botText) {
-                        labelItem3.innerText = parsedRemarks.botText;
+                        labelItem3.innerHTML = renderHighlightedTextHtml(parsedRemarks.botText, customBoxKeywords);
                     }
                     autoFitRight(labelWrapper3);
                 }
             }
+
+            // 依預設加框附件自動連動廠商外框
+            syncAutoVendorBox();
 
             const qty = Math.max(1, parseInt(item.qty, 10) || 1);
             for (let i = 0; i < qty; i++) {
@@ -1628,7 +1963,6 @@
             let jsonText = '';
 
             if (info.kind === 'local') {
-                // 僅允許連回本機 127.0.0.1 暫存通道，確保安全
                 if (!/^http:\/\/127\.0\.0\.1:\d+\/payload\?token=[A-Za-z0-9_-]+$/.test(info.value)) {
                     throw new Error('不合法的本機資料來源網址');
                 }
@@ -1646,7 +1980,6 @@
 
             const parsedData = JSON.parse(jsonText);
 
-            // 判斷是「已儲存標籤檔格式」還是「AI 截圖原始資料格式」
             const isSavedBatch =
                 (parsedData && (parsedData.app === 'label-printer' || parsedData.schemaVersion >= 2) && Array.isArray(parsedData.items)) ||
                 Array.isArray(parsedData);
@@ -1673,8 +2006,9 @@
     // ================= 初始化 =================
     window.addEventListener('DOMContentLoaded', async () => {
         setModeUI(CONFIG.defaultMode || 'cm');
+        renderVendorBoxUI();
+        renderCustomBoxKeywordsUI();
 
-        // 先計算好預覽區實際尺寸，再帶入網址資料，確保 autoFit 測量準確
         updatePreviewScale();
         autoFitAll();
 
@@ -1692,7 +2026,11 @@
     window.openVendorModal = openVendorModal;
     window.closeVendorModal = closeVendorModal;
     window.applyVendor = applyVendor;
-    window.copyResult = copyResult;
+    window.toggleVendorBox = toggleVendorBox;
+    window.addCustomBoxKeyword = addCustomBoxKeyword;
+    window.removeCustomBoxKeyword = removeCustomBoxKeyword;
+    window.handleEditableFocus = handleEditableFocus;
+    window.handleEditableBlur = handleEditableBlur;
     window.addSelect = addSelect;
     window.selectAllText = selectAllText;
     window.focusEditable = focusEditable;
