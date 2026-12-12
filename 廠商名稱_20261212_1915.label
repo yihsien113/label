@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 3,
+  "app": "label-printer",
+  "exportedAt": "2026-12-12T11:15:02.677Z",
+  "defaultMode": "cm",
+  "items": [
+    {
+      "mode": "cm",
+      "vendor": "廠商名稱",
+      "vendorBox": true,
+      "boxKeywords": [],
+      "line1": "693*297",
+      "line2": "特規.實木.+洞",
+      "line3": "210*90cm",
+      "line2Text": "特規.",
+      "line2Selects": [
+        "實木",
+        "+洞"
+      ],
+      "line2SelectBoxes": [
+        false,
+        true
+      ],
+      "line3Text": "210*90cm",
+      "line3Selects": [],
+      "line3SelectBoxes": [],
+      "vendorFs": "13px",
+      "line1Fs": "21.5px",
+      "line2Fs": "20px",
+      "line3Fs": "21.5px",
+      "selected": false
+    }
+  ]
+}

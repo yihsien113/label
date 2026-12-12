@@ -79,17 +79,109 @@
     let pendingHistoryLabel = '';
     let toastTimer = null;
 
-    // ================= 建立共用下拉 Datalist =================
-    (function initDatalist() {
-        const datalist = document.createElement('datalist');
-        datalist.id = 'shared-dropdown-options';
-        dropdownOptions.forEach(opt => {
-            const option = document.createElement('option');
-            option.value = opt;
-            datalist.appendChild(option);
+    // ================= 建立共用自訂下拉選單（取代原生 datalist，解決 500ms 點擊延遲） =================
+    const accessoryDropdown = document.createElement('ul');
+    accessoryDropdown.id = 'accessory-dropdown';
+    accessoryDropdown.className = 'accessory-dropdown';
+    document.body.appendChild(accessoryDropdown);
+
+    let activeAccessoryInput = null;
+    let filteredAccessoryOptions = [];
+    let accessoryHighlightIndex = -1;
+
+    function positionAccessoryDropdown(inputEl) {
+        if (!inputEl) return;
+        const rect = inputEl.getBoundingClientRect();
+        const spaceAbove = Math.max(0, rect.top - 12);
+        const spaceBelow = Math.max(0, window.innerHeight - rect.bottom - 12);
+        const contentHeight = accessoryDropdown.scrollHeight;
+        const openUpward = contentHeight > spaceBelow && spaceAbove > spaceBelow;
+        const availableSpace = openUpward ? spaceAbove : spaceBelow;
+
+        accessoryDropdown.style.width = `${Math.max(rect.width, 150)}px`;
+        accessoryDropdown.style.left = `${rect.left}px`;
+        accessoryDropdown.style.maxHeight = `${Math.min(contentHeight, availableSpace)}px`;
+
+        if (openUpward) {
+            accessoryDropdown.style.top = 'auto';
+            accessoryDropdown.style.bottom = `${window.innerHeight - rect.top + 4}px`;
+        } else {
+            accessoryDropdown.style.bottom = 'auto';
+            accessoryDropdown.style.top = `${rect.bottom + 4}px`;
+        }
+    }
+
+    function closeAccessoryDropdown() {
+        accessoryDropdown.style.display = 'none';
+        activeAccessoryInput = null;
+        accessoryHighlightIndex = -1;
+    }
+
+    function updateAccessoryHighlight() {
+        const items = accessoryDropdown.querySelectorAll('li');
+        items.forEach((li, idx) => {
+            if (idx === accessoryHighlightIndex) {
+                li.classList.add('active');
+                li.scrollIntoView({ block: 'nearest' });
+            } else {
+                li.classList.remove('active');
+            }
         });
-        document.body.appendChild(datalist);
-    })();
+    }
+
+    function selectAccessoryOption(opt) {
+        const targetInput = activeAccessoryInput;
+        if (!targetInput) return;
+        closeAccessoryDropdown();
+        targetInput.value = opt;
+        targetInput.dispatchEvent(new Event('input', { bubbles: true }));
+        targetInput.blur();
+    }
+
+    function openAccessoryDropdown(inputEl, filterText = '') {
+        if (!inputEl) return;
+        activeAccessoryInput = inputEl;
+        const query = String(filterText).trim().toLowerCase();
+
+        // 若輸入框為空，或剛好已完全符合某個選項，則顯示全部清單方便直接改選
+        const isExactMatch = dropdownOptions.some(opt => opt.toLowerCase() === query);
+        filteredAccessoryOptions = (!query || isExactMatch)
+            ? [...dropdownOptions]
+            : dropdownOptions.filter(opt => opt.toLowerCase().includes(query));
+
+        if (filteredAccessoryOptions.length === 0) {
+            accessoryDropdown.style.display = 'none';
+            return;
+        }
+
+        accessoryHighlightIndex = -1;
+        accessoryDropdown.innerHTML = '';
+
+        filteredAccessoryOptions.forEach((opt, idx) => {
+            const li = document.createElement('li');
+            li.textContent = opt;
+            // 用 mousedown + preventDefault，確保點擊瞬間直接選取，不會先觸發 input blur
+            li.addEventListener('mousedown', (e) => {
+                e.preventDefault();
+                selectAccessoryOption(opt);
+            });
+            li.addEventListener('mouseenter', () => {
+                accessoryHighlightIndex = idx;
+                updateAccessoryHighlight();
+            });
+            accessoryDropdown.appendChild(li);
+        });
+
+        accessoryDropdown.style.display = 'block';
+        positionAccessoryDropdown(inputEl);
+    }
+
+    window.addEventListener('resize', () => {
+        if (activeAccessoryInput) positionAccessoryDropdown(activeAccessoryInput);
+    });
+    window.addEventListener('scroll', () => {
+        if (activeAccessoryInput) positionAccessoryDropdown(activeAccessoryInput);
+    }, true);
 
     // ================= 工具函式 =================
     function escapeHtml(text) {
@@ -241,7 +333,7 @@
         return renderKeywordsHtml(rawText, getEffectiveBoxKeywords(extraKeywords));
     }
 
-    function renderSelectTagsHtml(selectValues, selectBoxes, extraKeywords) {
+    function renderSelectTagsHtml(selectValues, selectBoxes, extraKeywords, hasPrefixText = true) {
         const list = Array.isArray(selectValues) ? selectValues : [];
         const boxes = Array.isArray(selectBoxes) ? selectBoxes : [];
         if (list.length === 0) return '';
@@ -252,7 +344,7 @@
             }
             return renderKeywordsHtml(val, extraKeywords);
         });
-        return ' ' + parts.join('.');
+        return (hasPrefixText ? ' ' : '') + parts.join('.');
     }
 
     function renderVendorBoxUI() {
@@ -1010,11 +1102,55 @@
         wrapper.draggable = true;
         wrapper.id = 'select-wrapper-' + Date.now() + '-' + Math.floor(Math.random() * 10000);
 
+        // 點一下放開（沒拖曳）才進入編輯並展開自訂下拉選單
+        wrapper.addEventListener('click', (e) => {
+            if (e.target.closest('button')) return;
+            if (wrapper.classList.contains('is-editing')) return;
+
+            wrapper.classList.add('is-editing');
+            wrapper.draggable = false;
+            input.focus();
+            openAccessoryDropdown(input, input.value);
+        });
+
         const input = document.createElement('input');
         input.type = 'text';
-        input.setAttribute('list', 'shared-dropdown-options');
         input.placeholder = '選擇或輸入';
         input.className = 'custom-select-input';
+        input.autocomplete = 'off';
+        input.addEventListener('blur', () => {
+            closeAccessoryDropdown();
+            wrapper.classList.remove('is-editing');
+            wrapper.draggable = true;
+        });
+
+        input.addEventListener('keydown', (e) => {
+            if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                if (accessoryDropdown.style.display !== 'block') {
+                    openAccessoryDropdown(input, input.value);
+                } else if (accessoryHighlightIndex < filteredAccessoryOptions.length - 1) {
+                    accessoryHighlightIndex++;
+                    updateAccessoryHighlight();
+                }
+            } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                if (accessoryHighlightIndex > 0) {
+                    accessoryHighlightIndex--;
+                    updateAccessoryHighlight();
+                }
+            } else if (e.key === 'Enter') {
+                e.preventDefault();
+                if (accessoryDropdown.style.display === 'block' && accessoryHighlightIndex >= 0) {
+                    selectAccessoryOption(filteredAccessoryOptions[accessoryHighlightIndex]);
+                } else {
+                    input.blur();
+                }
+            } else if (e.key === 'Escape') {
+                closeAccessoryDropdown();
+                input.blur();
+            }
+        });
 
         const boxBtn = document.createElement('button');
         boxBtn.type = 'button';
@@ -1024,6 +1160,8 @@
         boxBtn.onclick = function () {
             flushPendingHistory();
             this.classList.toggle('active');
+            const autoExpected = isAlwaysBoxedValue(input.value.trim());
+            this.dataset.manual = (this.classList.contains('active') !== autoExpected) ? 'true' : 'false';
             const currentContainer = this.closest('[id^="select-container-"]');
             const currentLine = parseInt(currentContainer.id.split('-').pop(), 10);
             updateLabelFromSelects(currentLine);
@@ -1044,12 +1182,23 @@
         };
 
         input.oninput = function () {
-            // 選到預設清單的項目時自動亮起「框」，換成其他項目時自動熄滅，皆可再手動切換
-            boxBtn.classList.toggle('active', isAlwaysBoxedValue(this.value.trim()));
+            const val = this.value.trim();
+            if (!val) {
+                boxBtn.dataset.manual = 'false';
+                boxBtn.classList.remove('active');
+            } else if (boxBtn.dataset.manual !== 'true') {
+                // 僅在未手動鎖定時，依預設清單自動亮起或熄滅
+                boxBtn.classList.toggle('active', isAlwaysBoxedValue(val));
+            }
             const currentContainer = this.closest('[id^="select-container-"]');
             const currentLine = parseInt(currentContainer.id.split('-').pop(), 10);
             updateLabelFromSelects(currentLine);
             scheduleHistorySave('修改選項');
+
+            // 若目前正在編輯此欄位，即時更新篩選清單
+            if (activeAccessoryInput === this) {
+                openAccessoryDropdown(this, this.value);
+            }
         };
 
         wrapper.addEventListener('dragstart', (e) => {
@@ -1071,16 +1220,18 @@
         if (!isRestoringState) saveHistory('新增選項欄位');
     }
 
-    function getDragAfterElementHorizontal(container, x) {
+    function getDragAfterElementGrid(container, x, y) {
         const elements = [...container.querySelectorAll('.select-wrapper:not(.dragging)')];
-        return elements.reduce((closest, child) => {
+        for (const child of elements) {
             const box = child.getBoundingClientRect();
-            const offset = x - (box.left + box.width / 2);
-            if (offset < 0 && offset > closest.offset) {
-                return { offset, element: child };
+            if (y < box.top) {
+                return child;
             }
-            return closest;
-        }, { offset: Number.NEGATIVE_INFINITY }).element;
+            if (y <= box.bottom && x < box.left + box.width / 2) {
+                return child;
+            }
+        }
+        return null;
     }
 
     function getDragAfterElementVertical(container, y) {
@@ -1125,7 +1276,7 @@
             const sourceLine = parseInt(sourceContainer.id.split('-').pop(), 10);
 
             const afterElement = currentMode === 'cm'
-                ? getDragAfterElementHorizontal(container, e.clientX)
+                ? getDragAfterElementGrid(container, e.clientX, e.clientY)
                 : getDragAfterElementVertical(container, e.clientY);
 
             if (afterElement == null) {
@@ -1153,7 +1304,9 @@
         const wrapperEl = line === 3 ? labelWrapper3 : labelWrapper2;
 
         if (tagsEl) {
-            tagsEl.innerHTML = renderSelectTagsHtml(values, boxes, customBoxKeywords);
+            const manualEl = line === 3 ? labelItem3 : labelItem2;
+            const hasPrefixText = getCleanText(manualEl) !== '';
+            tagsEl.innerHTML = renderSelectTagsHtml(values, boxes, customBoxKeywords, hasPrefixText);
         }
         if (wrapperEl) {
             autoFitRight(wrapperEl);
@@ -1217,9 +1370,12 @@
         }
     }
 
-    function editBatchItem(index) {
+    function editBatchItem(index, options = {}) {
         if (index < 0 || index >= batchItems.length) return;
-        flushPendingHistory();
+        const { recordHistory = true, scroll = true } = options;
+
+        if (recordHistory) flushPendingHistory();
+        const prevRestoring = isRestoringState;
         isRestoringState = true;
 
         const item = batchItems[index];
@@ -1268,21 +1424,9 @@
         refreshAllPreviewHighlights();
         updateBatchUI();
 
-        isRestoringState = false;
-        saveHistory(`載入編輯 #${index + 1}`);
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
-
-    function itemHasAnyBoxedKw(item) {
-        if (Array.isArray(item.boxKeywords) && item.boxKeywords.length > 0) return true;
-        if (Array.isArray(item.line2SelectBoxes) && item.line2SelectBoxes.some(Boolean)) return true;
-        if (Array.isArray(item.line3SelectBoxes) && item.line3SelectBoxes.some(Boolean)) return true;
-        const manualTexts = [
-            item.line1,
-            item.line2Text !== undefined ? item.line2Text : item.line2,
-            item.line3Text !== undefined ? item.line3Text : item.line3
-        ].filter(Boolean).join(' ');
-        return alwaysBoxKeywords.some(kw => kw && manualTexts.includes(kw));
+        isRestoringState = prevRestoring;
+        if (recordHistory) saveHistory(`載入編輯 #${index + 1}`);
+        if (scroll) window.scrollTo({ top: 0, behavior: 'smooth' });
     }
 
     function updateBatchUI() {
@@ -1310,14 +1454,6 @@
                 .map(text => escapeHtml(text))
                 .join(' / ');
 
-            const vendorBoxBadge = item.vendorBox
-                ? '<span class="style-badge-frame" title="廠商欄有雙線外框">外框</span>'
-                : '';
-
-            const kwBadge = itemHasAnyBoxedKw(item)
-                ? '<span class="style-badge-kw" title="包含加框關鍵字">含框字</span>'
-                : '';
-
             const isChecked = item.selected ? 'checked' : '';
 
             div.innerHTML = `
@@ -1326,8 +1462,8 @@
                     <span class="batch-item-text">
                         #${index + 1}
                         <span class="mode-badge ${badgeClass}">${escapeHtml(badgeLabel)}</span>
-                        ${vendorBoxBadge}[${escapeHtml(item.vendor)}]
-                        ${parts}${kwBadge}
+                        [${escapeHtml(item.vendor)}]
+                        ${parts}
                     </span>
                 </div>
                 <div class="batch-item-actions">
@@ -1357,6 +1493,19 @@
         const selectAllCb = document.getElementById('selectAllCheckbox');
         if (!selectAllCb) return;
         selectAllCb.checked = batchItems.length > 0 && batchItems.every(item => item.selected);
+    }
+
+    function measureRightCellFontSize(htmlContent) {
+        if (!labelItem1 || !labelItem1.parentElement) return '22px';
+        const temp = document.createElement('div');
+        temp.className = 'auto-fit-right';
+        temp.style.visibility = 'hidden';
+        temp.style.pointerEvents = 'none';
+        temp.innerHTML = htmlContent;
+        labelItem1.parentElement.appendChild(temp);
+        const fs = autoFitRight(temp);
+        temp.remove();
+        return fs || '22px';
     }
 
     function applyToSelected() {
@@ -1413,6 +1562,7 @@
             const origDimL1Match = (item.line1 || '').match(taiRegex);
             const origDimL1 = origDimL1Match ? origDimL1Match[0].trim() : '';
             item.line1 = attachL1 ? `${origDimL1} ${attachL1}`.trim() : origDimL1;
+            item.line1Fs = measureRightCellFontSize(renderHighlightedTextHtml(item.line1, item.boxKeywords));
 
             if (currentMode === 'cm' && itemMode === 'cm') {
                 const origDimL3Match = (item.line3 || '').match(cmRegex);
@@ -1420,6 +1570,7 @@
                 const updatedL3 = attachL3Cm ? `${origDimL3} ${attachL3Cm}`.trim() : origDimL3;
                 item.line3 = updatedL3;
                 item.line3Text = updatedL3;
+                item.line3Fs = measureRightCellFontSize(renderHighlightedTextHtml(updatedL3, item.boxKeywords));
             } else if (currentMode === 'tai' && itemMode === 'tai') {
                 item.line3 = newLine3;
                 item.line3Fs = newLine3Fs;
@@ -1471,8 +1622,9 @@
     function buildLinePrintHtml(baseText, selects, selectBoxes, fallbackLine, keywords) {
         const hasSelects = Array.isArray(selects) && selects.length > 0;
         if (baseText !== undefined || hasSelects) {
-            const textHtml = renderHighlightedTextHtml(baseText || '', keywords);
-            const tagsHtml = hasSelects ? renderSelectTagsHtml(selects, selectBoxes, keywords) : '';
+            const cleanBase = String(baseText || '').trim();
+            const textHtml = renderHighlightedTextHtml(cleanBase, keywords);
+            const tagsHtml = hasSelects ? renderSelectTagsHtml(selects, selectBoxes, keywords, cleanBase !== '') : '';
             return textHtml + tagsHtml;
         }
         return renderHighlightedTextHtml(fallbackLine || '', keywords);
@@ -1766,11 +1918,17 @@
 
         flushPendingHistory();
         batchItems = rawItems.map(item => normalizeBatchItem(item, targetMode));
-        setModeUI(targetMode);
-        resetEditMode();
-        updatePreviewScale();
-        autoFitAll();
-        updateBatchUI();
+
+        if (batchItems.length > 0) {
+            editBatchItem(0, { recordHistory: false, scroll: false });
+        } else {
+            setModeUI(targetMode);
+            resetEditMode();
+            updatePreviewScale();
+            autoFitAll();
+            updateBatchUI();
+        }
+
         saveHistory(historyLabel);
         showToast(`📂 已載入 ${batchItems.length} 張標籤`);
         return true;

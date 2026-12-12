@@ -391,12 +391,51 @@ body.mode-tai .custom-select-input {
     opacity: 0.45;
 }
 
+.select-wrapper.is-editing {
+    cursor: text;
+    border-color: #007aff;
+}
+
 .custom-select-input {
     border: none;
     padding: 8px 10px;
     outline: none;
     background: transparent;
     font-size: 0.95rem;
+    pointer-events: none;
+}
+
+.select-wrapper.is-editing .custom-select-input {
+    pointer-events: auto;
+}
+
+/* ================= 附件自訂浮動下拉選單 ================= */
+.accessory-dropdown {
+    display: none;
+    position: fixed;
+    z-index: 1600;
+    list-style: none;
+    margin: 0;
+    padding: 4px 0;
+    background: #fff;
+    border: 1px solid #d0d7de;
+    border-radius: 8px;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.14);
+    overflow-y: auto;
+}
+
+.accessory-dropdown li {
+    padding: 8px 12px;
+    font-size: 0.95rem;
+    color: #222;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.accessory-dropdown li:hover,
+.accessory-dropdown li.active {
+    background: #007aff;
+    color: #fff;
 }
 
 /* 附件快速選項：獨立「框」切換鈕 */
@@ -647,18 +686,19 @@ body.mode-tai .custom-select-input {
     grid-row: span 3;
 }
 
-/* 標籤實體效果：1-1 廠商雙線內框 */
+/* 標籤實體效果：1-1 廠商粗黑實心框（白底黑字） */
 .col-left.vendor-alert-box::after {
     content: '';
     position: absolute;
-    inset: 1.5px;
-    border: 1.2px solid #000;
+    inset: 0;
+    border: 3px solid #000;
     pointer-events: none;
     box-sizing: border-box;
 }
 
 .col-left.vendor-alert-box .auto-fit-left {
-    padding: 3px 5px;
+    padding: 4px 5px;
+    color: #000;
 }
 
 /* 標籤實體效果：2-1 關鍵字加方框 */
@@ -666,9 +706,9 @@ body.mode-tai .custom-select-input {
     display: inline-block;
     border: 1.2px solid #000;
     border-radius: 1.5px;
-    padding: 0 2px;
+    padding: 0 1.5px;
     margin: 0 1px;
-    line-height: 1.05;
+    line-height: 1;
     box-sizing: border-box;
     vertical-align: middle;
 }
@@ -700,8 +740,9 @@ body.mode-tai .custom-select-input {
 }
 
 .auto-fit-right {
-    padding: 0 4px;
+    padding: 0 2px;
     cursor: text;
+    line-height: 1;
 }
 
 .auto-fit-left:hover {
@@ -716,6 +757,11 @@ body.mode-tai .custom-select-input {
     min-width: 5px;
     display: inline-block;
     outline: none;
+}
+
+/* 沒有手動輸入文字時不佔寬度，點擊編輯時才展開游標空間 */
+.editable-span:empty:not(:focus) {
+    min-width: 0;
 }
 
 .readonly-tags {
