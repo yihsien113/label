@@ -144,7 +144,9 @@
         const query = String(filterText).trim().toLowerCase();
 
         // 若輸入框為空，或剛好已完全符合某個選項，則顯示全部清單方便直接改選
-        const isExactMatch = dropdownOptions.some(opt => opt.toLowerCase() === query);
+        const isExactMatch =
+            dropdownOptions.some(opt => opt.toLowerCase() === query) ||
+            Object.keys(accessoryPriority).some(key => key.toLowerCase() === query);
         filteredAccessoryOptions = (!query || isExactMatch)
             ? [...dropdownOptions]
             : dropdownOptions.filter(opt => opt.toLowerCase().includes(query));
@@ -539,8 +541,8 @@
         if (!rawText) return emptyResult;
 
         const standardizedText = String(rawText)
-            .replace(/\+?\s*鎖\s*洞\s*[↓下]/g, '+鎖洞▼')
-            .replace(/\+?\s*鎖\s*洞\s*[↑上]/g, '+鎖洞▲')
+            .replace(/\+?\s*鎖\s*洞\s*[↓下▼]/g, '+鎖洞▼')
+            .replace(/\+?\s*鎖\s*洞\s*[↑上▲]/g, '+鎖洞▲')
             .replace(/(\+鎖洞[▲▼])\s+(?=\d)/g, '$1')
             .replace(/(\d)\s+(cm|公分)/gi, '$1$2')
             .replace(/(內左|內右|外左|外右)/g, ' $1 ');
@@ -557,13 +559,37 @@
         let rawItems = formattedText.split(/[\s\/,]+/).filter(Boolean);
         rawItems = rawItems.map(item => item.replace(/_PLUS_/g, '+'));
 
-        const validItems = rawItems.filter(item => {
+        const isKnownKey = (key) =>
+            Object.prototype.hasOwnProperty.call(accessoryPriority, key) ||
+            dropdownOptions.includes(key);
+
+        const normalizeRemarkItem = (item) => {
             const baseKey = item.replace(/[\d.]+(cm|公分)?$/i, '');
-            if (Object.prototype.hasOwnProperty.call(accessoryPriority, baseKey)) return true;
-            if (dropdownOptions.includes(baseKey)) return true;
-            if (/^\+?鎖洞[▲▼][\d.]+(cm|公分)?$/i.test(item)) return true;
-            return false;
-        });
+
+            // 1. 原字已直接命中白名單或下拉選項 → 維持原樣，不動到既有正常行為
+            if (isKnownKey(baseKey)) return item;
+
+            // 2. 省略開頭 '+' 的項目（限核心字 >= 2 字，避免單字「料」「洞」誤抓）→ 自動補回 '+'
+            if (!item.startsWith('+') && baseKey.length >= 2 && isKnownKey(`+${baseKey}`)) {
+                return `+${item}`;
+            }
+
+            // 3. 開頭多出 '+'（例如連寫「集成+四邊+1支」拆出的「+四邊+1支」）→ 去掉多餘開頭 '+'
+            if (item.startsWith('+') && baseKey.length > 1 && isKnownKey(baseKey.slice(1))) {
+                return item.slice(1);
+            }
+
+            // 4. 既有的鎖洞帶數字兜底規則
+            if (/^\+?鎖洞[▲▼][\d.]+(cm|公分)?$/i.test(item)) {
+                return item.startsWith('+') ? item : `+${item}`;
+            }
+
+            return null;
+        };
+
+        const validItems = rawItems
+            .map(normalizeRemarkItem)
+            .filter(Boolean);
 
         if (validItems.length === 0) return emptyResult;
 
@@ -571,6 +597,9 @@
             const key = item.replace(/[\d.]+(cm|公分)?$/i, '');
             if (Object.prototype.hasOwnProperty.call(accessoryPriority, key)) {
                 return accessoryPriority[key];
+            }
+            if (!key.startsWith('+') && Object.prototype.hasOwnProperty.call(accessoryPriority, `+${key}`)) {
+                return accessoryPriority[`+${key}`];
             }
             return /^\+?鎖洞[▲▼]/.test(item) ? 20 : 99;
         };
@@ -583,7 +612,7 @@
             const texts = [];
             list.forEach(item => {
                 const baseKey = item.replace(/[\d.]+(cm|公分)?$/i, '');
-                if (dropdownOptions.includes(baseKey)) {
+                if (isKnownKey(baseKey)) {
                     selects.push(item);
                 } else {
                     texts.push(item);
